@@ -1,0 +1,69 @@
+name: Build One Click APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare web files
+        run: |
+          mkdir -p www
+          HTML_FILE=$(ls *.html 2>/dev/null | head -n 1)
+          if [ -f "index.html" ]; then
+            HTML_FILE="index.html"
+          elif [ -f "one-click.html" ]; then
+            HTML_FILE="one-click.html"
+          fi
+          if [ -z "$HTML_FILE" ]; then
+            echo "Error: Repo mein koi bhi .html file nahi mili"
+            exit 1
+          fi
+          if grep -qi "<!doctype" "$HTML_FILE"; then
+            cp "$HTML_FILE" www/index.html
+          else
+            printf '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"></head><body>\n' > www/index.html
+            cat "$HTML_FILE" >> www/index.html
+            printf '\n</body></html>\n' >> www/index.html
+          fi
+
+      - name: Setup Capacitor and Android
+        env:
+          CI: true
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "One Click" "com.oneclick.app" --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OneClick-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          
