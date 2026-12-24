@@ -123,9 +123,9 @@ const APPS=[
  links(b,[['Cricbuzz','https://www.cricbuzz.com'],['ESPNcricinfo','https://www.espncricinfo.com'],['ESPN (Football aur baaki)','https://www.espn.in']])}]
 ];
 function show(){cleanup.forEach(f=>f());cleanup=[];const a=APPS.find(a=>a[0]===location.hash.slice(1));$('#grid').hidden=!!a;$('#screen').hidden=!a;$('#body').replaceChildren();if(a){$('#ttl').textContent=a[1];a[4]($('#body'))}scrollTo(0,0)}
-APPS.forEach(a=>{const i=E('i',{textContent:a[2]});i.style.background=a[3];$('#grid').append(E('button',{className:'app',onclick:()=>{location.hash=a[0]}},i,a[1]))});
-$('#back').onclick=()=>{location.hash='home'};
-onhashchange=show;show();
+APPS.forEach(a=>{const i=E('i',{textContent:a[2]});i.style.background=a[3];$('#grid').append(E('button',{className:'app',onclick:()=>{location.hash=a[0];show()}},i,a[1]))});
+$('#back').onclick=()=>{location.hash='home';show()};
+ onhashchange=show;show();
 let fired='';
 setInterval(()=>{const d=new Date();$('#now').textContent=d.toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});const t=d.toTimeString().slice(0,5);if(fired!==t){fired=t;const x=get('al',[]).find(a=>a.t===t);if(x){alertBar('⏰ '+t+' '+x.n);clearInterval(beeper);beeper=setInterval(beep,800)}}},1000);
 </script>
