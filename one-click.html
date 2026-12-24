@@ -1,0 +1,131 @@
+<title>One Click</title>
+<meta name="claude:search" content="One Click is an all-in-one utility app with an icon grid: calculator, calendar, alarm, world clock, notebook, library, khata, locker, recorder, video, scanner, compress, dictionary, Hindi to English translation, chat, news and sports.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: phone launcher grid; each tool opens as its own screen */
+:root{--bg:#eef0f8;--card:#fff;--fg:#171a33;--mute:#5c6080;--line:#d5d8ea;--brand:#2b2f77;--accent:#f2a20c}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10122a;--card:#1b1e3d;--fg:#eef0ff;--mute:#a3a7c9;--line:#33375f;--brand:#8c92ea;--accent:#ffbb33;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#10122a;--card:#1b1e3d;--fg:#eef0ff;--mute:#a3a7c9;--line:#33375f;--brand:#8c92ea;--accent:#ffbb33;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding-block:16px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;gap:12px;align-items:center;margin-bottom:16px}h1,h2{margin:0;font-size:22px}small,.m{color:var(--mute)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:14px 8px}
+.app{background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--fg);font-size:12px;text-align:center}
+.app i{width:58px;height:58px;border-radius:17px;display:grid;place-items:center;font:700 22px system-ui;font-style:normal;color:#fff}
+button,input,select,textarea{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px;max-width:100%;box-sizing:border-box}
+button{cursor:pointer}button.p{background:var(--accent);border-color:var(--accent);color:#171a33;font-weight:600}
+textarea,.w{width:100%}.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center}
+.item{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.big{font-size:40px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center}
+.keys{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.keys button{font-size:20px;padding:12px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal button{padding:8px 0}.cal .on{outline:2px solid var(--accent)}.cal .has{font-weight:700;color:var(--brand)}
+video,img.pv,canvas.pv{width:100%;border-radius:12px}audio{width:100%}a{color:var(--brand)}
+#ring{position:fixed;inset:auto 0 0 0;background:var(--accent);color:#171a33;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));text-align:center;font-weight:700}
+</style>
+<main>
+<header><svg width="52" height="52" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="24" fill="#2b2f77"/><circle cx="50" cy="50" r="30" fill="none" stroke="#f2a20c" stroke-width="7"/><path d="M55 26 38 54h12l-5 21 19-30H51z" fill="#fff"/></svg><div><h1>One Click</h1><small id="now"></small></div></header>
+<div id="grid"></div>
+<section id="screen" hidden><div class="row"><button id="back">← Home</button><h2 id="ttl"></h2></div><div id="body"></div></section>
+</main>
+<div id="ring" hidden></div>
+<script>
+const $=s=>document.querySelector(s);
+const E=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+const get=(k,d)=>{try{return JSON.parse(localStorage['oc_'+k])??d}catch{return d}};
+const set=(k,v)=>{try{localStorage['oc_'+k]=JSON.stringify(v);return true}catch{alertBar('Save nahi hua: storage bhar gaya ya band hai');return false}};
+const cap=n=>window.claude?.use?window.claude.use(n):Promise.resolve(null);
+const btn=(t,f,c='')=>E('button',{textContent:t,onclick:f,className:c,type:'button'});
+const inp=(o={})=>E('input',o);
+const row=(...c)=>E('div',{className:'row'},...c);
+let cleanup=[];
+function alertBar(t){const r=$('#ring');r.replaceChildren(t+' ',btn('OK',()=>{r.hidden=true;clearInterval(beeper)}));r.hidden=false}
+let actx,beeper;
+function beep(){try{actx=actx||new AudioContext();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=880;g.gain.value=.2;o.connect(g).connect(actx.destination);o.start();o.stop(actx.currentTime+.4)}catch{}}
+async function save(name,blob){try{const d=await cap('downloads');if(d)await d.save({filename:name,data:blob});else{const a=E('a',{href:URL.createObjectURL(blob),download:name});a.click()}}catch(e){alertBar('Download nahi hua ('+(e.code||e.message)+')')}}
+/* IndexedDB for files */
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('oneclick',1);r.onupgradeneeded=()=>r.result.createObjectStore('f',{keyPath:'id',autoIncrement:true});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=async(mode,fn)=>{const db=await idb();return new Promise((ok,no)=>{const t=db.transaction('f',mode),r=fn(t.objectStore('f'));t.oncomplete=()=>ok(r.result);t.onerror=t.onabort=()=>no(t.error)})};
+async function store(kind,name,blob){try{await tx('readwrite',s=>s.add({kind,name,blob}))}catch{alertBar('File save nahi ho payi. Download kar lein.');save(name,blob)}}
+async function fileList(box,kind){let all=[];try{all=await tx('readonly',s=>s.getAll())}catch{box.textContent='Is browser mein storage band hai.';return}
+ all=all.filter(f=>!kind||f.kind===kind).reverse();
+ box.replaceChildren(...(all.length?all.map(f=>{const u=URL.createObjectURL(f.blob),t=f.blob.type;
+  const pv=t.startsWith('audio')?E('audio',{controls:true,src:u}):t.startsWith('video')?E('video',{controls:true,src:u,playsInline:true}):t.startsWith('image')?E('img',{src:u,className:'pv',alt:f.name}):'';
+  return E('div',{className:'item'},E('b',{textContent:f.name}),' ('+kb(f.blob.size)+')',pv,row(btn('Download',()=>save(f.name,f.blob)),btn('Delete',async e=>{const b=e.target;if(b.textContent==='Delete'){b.textContent='Pakka delete?';return}await tx('readwrite',s=>s.delete(f.id));fileList(box,kind)})))}):[E('p',{className:'m',textContent:'Abhi koi file nahi hai.'})]))}
+const kb=n=>n>1048576?(n/1048576).toFixed(2)+' MB':Math.ceil(n/1024)+' KB';
+const stamp=()=>new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+const picker=(attrs,fn)=>inp({type:'file',...attrs,onchange:async e=>{for(const f of e.target.files)await fn(f);e.target.value=''}});
+async function ask(prompt,out,opts){out.textContent='Soch raha hai…';try{const s=await cap('sample');if(!s){out.textContent='AI yahan available nahi hai. Claude mein sign in karke kholein.';return null}
+ const r=await s(prompt,{onText:({text})=>out.textContent=text,cache:false,...opts});out.textContent=r.text;return r}catch(e){out.textContent='Nahi ho paya ('+(e.code||e.message)+'). Thodi der baad try karein.';return null}}
+function aiTool(b,ph,make){const t=E('textarea',{rows:3,placeholder:ph}),o=E('div',{className:'item',textContent:'Jawab yahan aayega.'});b.append(t,row(btn('Go',()=>t.value.trim()&&ask(make(t.value.trim()),o),'p')),o)}
+/* list with delete */
+function listTool(key,box,fmt){const a=get(key,[]);box.replaceChildren(...a.map((x,i)=>E('div',{className:'item'},fmt(x),row(btn('Delete',()=>{a.splice(i,1);set(key,a);listTool(key,box,fmt)})))))}
+function calc(s){let i=0;s=s.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+ const num=()=>{if(s[i]==='-'){i++;return -num()}if(s[i]==='('){i++;const v=add();i++;return v}const m=/^\d*\.?\d+\.?/.exec(s.slice(i));if(!m)throw 0;i+=m[0].length;let v=+m[0];while(s[i]==='%'){i++;v/=100}return v};
+ const mul=()=>{let v=num();while(s[i]==='*'||s[i]==='/')v=s[i++]==='*'?v*num():v/num();return v};
+ const add=()=>{let v=mul();while(s[i]==='+'||s[i]==='-')v=s[i++]==='+'?v+mul():v-mul();return v};
+ const v=add();if(i<s.length||!isFinite(v))throw 0;return +v.toPrecision(12)}
+function recorder(b,video){const kind=video?'video':'audio',box=E('div'),view=video?E('video',{muted:true,autoplay:true,playsInline:true,hidden:true}):'',st=E('p',{className:'m'});let rec,stream;
+ const go=btn('● Record',async()=>{if(rec?.state==='recording'){rec.stop();return}
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true,video:video?{facingMode:'environment'}:false})}catch{st.textContent='Yahan live recording allowed nahi hai. Neeche "Phone se record" button use karein.';return}
+  if(view){view.srcObject=stream;view.hidden=false}const parts=[];rec=new MediaRecorder(stream);rec.ondataavailable=e=>parts.push(e.data);
+  rec.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());if(view)view.hidden=true;go.textContent='● Record';st.textContent='Saved.';const t=rec.mimeType;await store(kind,kind+'-'+stamp()+(t.includes('mp4')?'.mp4':'.webm'),new Blob(parts,{type:t}));fileList(box,kind)};
+  rec.start();go.textContent='■ Stop';st.textContent='Recording chal rahi hai…'},'p');
+ cleanup.push(()=>{if(rec?.state==='recording')rec.stop()});
+ b.append(view,row(go),st,E('p',{textContent:'Phone se record / file add:'}),picker({accept:kind+'/*',capture:'environment'},async f=>{await store(kind,f.name,f);fileList(box,kind)}),box);fileList(box,kind)}
+const links=(b,l)=>l.forEach(([n,u])=>b.append(E('div',{className:'item'},E('a',{href:u,target:'_blank',rel:'noopener',textContent:n+' ↗'}))));
+const APPS=[
+['calc','Calculator','±','#2b2f77',b=>{const d=E('div',{className:'item big',textContent:'0'});let x='';const k=E('div',{className:'keys'});
+ 'C ( ) ÷ 7 8 9 × 4 5 6 − 1 2 3 + 0 . % ='.split(' ').forEach(c=>k.append(btn(c,()=>{if(c==='C')x='';else if(c==='='){try{x=String(calc(x))}catch{d.textContent='Error';return}}else x+=c;d.textContent=x||'0'},c==='='?'p':'')));
+ b.append(d,k,row(btn('⌫',()=>{x=x.slice(0,-1);d.textContent=x||'0'})))}],
+['cal','Calendar','31','#c2410c',b=>{let m=new Date();m.setDate(1);let sel=new Date().toDateString();const box=E('div');
+ const draw=()=>{const ev=get('ev',{}),g=E('div',{className:'cal'});['S','M','T','W','T','F','S'].forEach(x=>g.append(E('small',{textContent:x})));for(let i=0;i<m.getDay();i++)g.append(E('span'));
+  const n=new Date(m.getFullYear(),m.getMonth()+1,0).getDate();for(let i=1;i<=n;i++){const k=new Date(m.getFullYear(),m.getMonth(),i).toDateString();g.append(btn(i,()=>{sel=k;draw()},(k===sel?'on ':'')+(ev[k]?'has':'')))}
+  const t=inp({placeholder:'Event / yaad rakhne wali baat'});
+  box.replaceChildren(row(btn('‹',()=>{m.setMonth(m.getMonth()-1);draw()}),E('b',{textContent:m.toLocaleString('en-IN',{month:'long',year:'numeric'})}),btn('›',()=>{m.setMonth(m.getMonth()+1);draw()})),g,E('p',{textContent:sel}),...(ev[sel]||[]).map((x,i)=>E('div',{className:'item'},x+' ',btn('×',()=>{ev[sel].splice(i,1);if(!ev[sel].length)delete ev[sel];set('ev',ev);draw()}))),row(t,btn('Add',()=>{if(t.value){(ev[sel]=ev[sel]||[]).push(t.value);set('ev',ev);draw()}},'p')))};draw();b.append(box)}],
+['alarm','Alarm','⏰','#b91c1c',b=>{const t=inp({type:'time'}),n=inp({placeholder:'Label'}),box=E('div'),show=()=>listTool('al',box,x=>x.t+'  '+x.n);
+ b.append(E('p',{className:'m',textContent:'Alarm tabhi bajega jab yeh app khula ho. Zaroori alarm phone ki clock app mein bhi lagayein.'}),row(t,n,btn('Set',()=>{if(!t.value)return;beep();const a=get('al',[]);a.push({t:t.value,n:n.value});set('al',a);show()},'p')),box);show()}],
+['tz','Time Zone','◍','#0f766e',b=>{const box=E('div'),z=[['India','Asia/Kolkata'],['Dubai','Asia/Dubai'],['London','Europe/London'],['New York','America/New_York'],['Los Angeles','America/Los_Angeles'],['Tokyo','Asia/Tokyo'],['Sydney','Australia/Sydney'],['Singapore','Asia/Singapore']];
+ const draw=()=>box.replaceChildren(...z.map(([n,id])=>E('div',{className:'item'},E('b',{textContent:n}),'  '+new Date().toLocaleString('en-IN',{timeZone:id,weekday:'short',hour:'2-digit',minute:'2-digit'}))));draw();const h=setInterval(draw,1000);cleanup.push(()=>clearInterval(h));b.append(box)}],
+['watch','Watch','◷','#334155',b=>{const c=E('div',{className:'big'}),s=E('div',{className:'big',textContent:'00:00.0'});let t0=0,acc=0,run=false;
+ const h=setInterval(()=>{c.textContent=new Date().toLocaleTimeString('en-IN');const v=acc+(run?Date.now()-t0:0);s.textContent=String(v/60000|0).padStart(2,'0')+':'+(v/1000%60).toFixed(1).padStart(4,'0')},100);cleanup.push(()=>clearInterval(h));
+ b.append(c,E('h2',{textContent:'Stopwatch'}),s,row(btn('Start / Stop',()=>{if(run)acc+=Date.now()-t0;else t0=Date.now();run=!run},'p'),btn('Reset',()=>{acc=0;run=false})))}],
+['note','Notebook','✎','#a16207',b=>{const h=inp({placeholder:'Title',className:'w'}),t=E('textarea',{rows:6,placeholder:'Yahan likhein…'}),box=E('div'),show=()=>listTool('notes',box,x=>(x.h||'Note')+'\n'+x.t);
+ b.append(h,t,row(btn('Save note',()=>{if(!t.value&&!h.value)return;const a=get('notes',[]);a.unshift({h:h.value,t:t.value});if(set('notes',a)){h.value=t.value='';show()}},'p')),box);show()}],
+['lib','Library','▥','#6d28d9',b=>{const box=E('div');b.append(E('p',{textContent:'Kitab, PDF ya koi bhi file add karein:'}),picker({multiple:true},async f=>{await store('library',f.name,f);fileList(box,'library')}),box);fileList(box,'library')}],
+['files','Files','▤','#0369a1',b=>{const box=E('div');b.append(E('p',{textContent:'Aapki saari files (library, scan, recording).'}),picker({multiple:true},async f=>{await store('file',f.name,f);fileList(box)}),box);fileList(box)}],
+['khata','Digital Khata','₹','#15803d',b=>{const d=inp({placeholder:'Vivran'}),a=inp({type:'number',placeholder:'₹ Rakam'}),tot=E('div',{className:'big'}),box=E('div');
+ const show=()=>{const l=get('khata',[]);tot.textContent='₹'+l.reduce((s,x)=>s+x.a,0).toLocaleString('en-IN');box.replaceChildren(...l.map((x,i)=>E('div',{className:'item'},x.on+'  '+x.d+'  '+(x.a>0?'+':'')+x.a+' ',btn('×',()=>{l.splice(i,1);set('khata',l);show()}))))};
+ const add=sign=>{if(!+a.value)return;const l=get('khata',[]);l.unshift({d:d.value,a:sign*Math.abs(+a.value),on:new Date().toLocaleDateString('en-IN')});set('khata',l);d.value=a.value='';show()};
+ b.append(E('small',{textContent:'Balance'}),tot,row(d,a),row(btn('+ Jama',()=>add(1),'p'),btn('− Kharch',()=>add(-1))),box);show()}],
+['lock','Digital Locker','🔒','#1e293b',b=>{const pin=inp({type:'password',placeholder:'PIN / password (6+)',autocomplete:'off'}),box=E('div'),enc=new TextEncoder();
+ const key=async salt=>crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},await crypto.subtle.importKey('raw',enc.encode(pin.value),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+ const open=async()=>{if(pin.value.length<6){box.textContent='Kam se kam 6 characters likhein.';return}const v=get('vault',null);let text='';
+  if(v){try{const k=await key(new Uint8Array(v.s));text=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(v.i)},k,new Uint8Array(v.c)))}catch{box.textContent='Galat PIN.';return}}
+  const t=E('textarea',{rows:8,value:text,placeholder:'Private jankari yahan likhein'}),msg=E('small');
+  box.replaceChildren(t,row(btn('Lock karke save',async()=>{const s=crypto.getRandomValues(new Uint8Array(16)),i=crypto.getRandomValues(new Uint8Array(12)),c=await crypto.subtle.encrypt({name:'AES-GCM',iv:i},await key(s),enc.encode(t.value));if(set('vault',{s:[...s],i:[...i],c:[...new Uint8Array(c)]})){box.replaceChildren('Saved aur lock ho gaya.');pin.value=''}},'p')),msg)};
+ b.append(E('p',{className:'m',textContent:'PIN bhool gaye to data wapas nahi milega. Pehli baar jo PIN daalenge wahi set hoga.'}),row(pin,btn('Kholein',open,'p')),box)}],
+['rec','Recorder','🎙','#be185d',b=>recorder(b,false)],
+['vid','Video Recorder','🎥','#9f1239',b=>recorder(b,true)],
+['scan','Scanner','⌗','#047857',b=>{const out=E('div');b.append(E('p',{textContent:'Document ki photo lein. Woh saaf black & white scan banegi.'}),picker({accept:'image/*',capture:'environment'},async f=>{try{const i=await createImageBitmap(f),k=Math.min(1,1800/Math.max(i.width,i.height)),c=E('canvas',{width:i.width*k,height:i.height*k,className:'pv'}),x=c.getContext('2d');x.drawImage(i,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),p=d.data;for(let j=0;j<p.length;j+=4){const g=.3*p[j]+.59*p[j+1]+.11*p[j+2],v=Math.max(0,Math.min(255,(g-128)*1.6+150));p[j]=p[j+1]=p[j+2]=v}x.putImageData(d,0,0);
+  c.toBlob(bl=>{out.replaceChildren(c,row(btn('Download',()=>save('scan-'+stamp()+'.jpg',bl),'p'),btn('Files mein rakhein',()=>{store('scan','scan-'+stamp()+'.jpg',bl);alertBar('Scan saved')})))},'image/jpeg',.9)}catch{out.textContent='Yeh photo nahi khul payi.'}}),out)}],
+['zip','Compress','⇲','#7c2d12',b=>{const q=inp({type:'range',min:20,max:90,value:60}),out=E('div');b.append(E('p',{textContent:'Photo chhoti hogi (JPG). Baaki files .gz banengi.'}),row('Photo quality',q),picker({},async f=>{try{let bl,name;
+  if(f.type.startsWith('image/')){const i=await createImageBitmap(f),c=E('canvas',{width:i.width,height:i.height});c.getContext('2d').drawImage(i,0,0);bl=await new Promise(r=>c.toBlob(r,'image/jpeg',q.value/100));name=f.name.replace(/\.\w+$/,'')+'-small.jpg'}
+  else{bl=await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob();name=f.name+'.gz'}
+  out.replaceChildren(E('div',{className:'item',textContent:kb(f.size)+' → '+kb(bl.size)+(bl.size>=f.size?' (yeh file pehle se compressed hai)':'')}),btn('Download',()=>save(name,bl),'p'))}catch{out.textContent='Is file ko compress nahi kar paye.'}}),out)}],
+['dict','Dictionary','Aa','#1d4ed8',b=>aiTool(b,'Koi English ya Hindi word likhein',w=>'Dictionary entry for the word below. Give pronunciation, part of speech, meaning in simple English and Hindi, and one example. Plain text, no markdown.\n'+w)],
+['tr','Hindi → English','अ','#ea580c',b=>aiTool(b,'हिंदी या Hinglish में लिखें',w=>'Translate into natural English. Reply with the translation only.\n'+w)],
+['chat','Chat Box','💬','#4338ca',b=>{const log=E('div'),t=inp({placeholder:'Kuch bhi poochhein…',className:'w'}),h=[];let busy=false;
+ const send=async e=>{e.preventDefault();const v=t.value.trim();if(!v||busy)return;busy=true;t.value='';h.push({role:'user',content:v});const o=E('div',{className:'item'});log.append(E('div',{className:'item'},E('b',{textContent:'Aap: '}),v),o);const r=await ask(h.slice(-9),o);if(r)h.push({role:'assistant',content:r.text});else h.pop();busy=false};
+ b.append(E('small',{textContent:'Yeh AI assistant se chat hai.'}),log,E('form',{onsubmit:send},t,row(E('button',{textContent:'Send',className:'p'}))))}],
+['news','Newspaper','📰','#44403c',b=>links(b,[['Dainik Jagran','https://www.jagran.com'],['Dainik Bhaskar','https://www.bhaskar.com'],['Amar Ujala','https://www.amarujala.com'],['Hindustan','https://www.livehindustan.com'],['Times of India','https://timesofindia.indiatimes.com'],['The Hindu','https://www.thehindu.com']])],
+['sport','Live Score','🏏','#166534',b=>{const s=inp({value:'India cricket',className:'w'}),o=E('div',{className:'item',textContent:'Team ya match likhkar dekhein.'}),src=E('div');
+ b.append(s,row(btn('Latest score',async()=>{src.replaceChildren();const r=await ask('Today is '+new Date().toDateString()+'. Search the web and report the latest score for: '+s.value+'. Short plain text, say how recent it is. If no match is found, say so.',o,{webSearch:true});(r?.sources||[]).slice(0,4).forEach(x=>{if(/^https?:/.test(x.url))links(src,[[x.title,x.url]])})},'p')),o,src,E('p',{textContent:'Ball-by-ball live:'}));
+ links(b,[['Cricbuzz','https://www.cricbuzz.com'],['ESPNcricinfo','https://www.espncricinfo.com'],['ESPN (Football aur baaki)','https://www.espn.in']])}]
+];
+function show(){cleanup.forEach(f=>f());cleanup=[];const a=APPS.find(a=>a[0]===location.hash.slice(1));$('#grid').hidden=!!a;$('#screen').hidden=!a;$('#body').replaceChildren();if(a){$('#ttl').textContent=a[1];a[4]($('#body'))}scrollTo(0,0)}
+APPS.forEach(a=>{const i=E('i',{textContent:a[2]});i.style.background=a[3];$('#grid').append(E('button',{className:'app',onclick:()=>{location.hash=a[0]}},i,a[1]))});
+$('#back').onclick=()=>{location.hash='home'};
+onhashchange=show;show();
+let fired='';
+setInterval(()=>{const d=new Date();$('#now').textContent=d.toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});const t=d.toTimeString().slice(0,5);if(fired!==t){fired=t;const x=get('al',[]).find(a=>a.t===t);if(x){alertBar('⏰ '+t+' '+x.n);clearInterval(beeper);beeper=setInterval(beep,800)}}},1000);
+</script>
